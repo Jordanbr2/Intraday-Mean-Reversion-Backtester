@@ -1,18 +1,31 @@
-# Mean Reversion Backtester
+# Intraday Mean Reversion Backtester
 
-A Python backtester that turns intraday price data into simulated long and short trades. The default example uses **15-minute SPY bars** and reports trades, fees, returns and drawdown with VectorBT.
+This **Python backtester** uses VectorBT to simulate long and short trades on 15-minute SPY bars. It sizes each position from a risk budget, sets exit levels at entry and accounts for fees and slippage.
 
-[Strategy code](MeanReversionStrategy.py) · [Regression tests](test_mean_reversion.py) · [TradingView variant](backTesting.pine) · [MetaTrader 5 prototype](liveTrade.mq5)
+[Strategy code](MeanReversionStrategy.py) · [Regression tests](test_mean_reversion.py) · [Run locally](#run-locally)
 
-## A bug worth testing: moving exit targets
+## Engineering highlights
 
-A long position opened at 100 with an average true range (ATR) of 1 should have a stop at 99 and a target at 102. The original code recalculated the target on every bar. With ATR still at 1, a close at 103 moved the target to 105 instead of triggering an exit.
+- **Market data pipeline.** [pandas and pandas-ta](MeanReversionStrategy.py#L26-L73) handle Yahoo Finance’s multi-level columns, validate price fields and calculate indicators before filtering to the 08:00–11:30 Toronto session.
+- **Vectorized signals.** [Long and short entries](MeanReversionStrategy.py#L80-L89) use a band around the 50-period exponential moving average (EMA). The band extends 1.5 times the 14-period average true range (ATR) on either side. A 14-period relative strength index (RSI) filters the signals: below 50 for longs, above 50 for shorts.
+- **Risk-based sizing.** The [position size](MeanReversionStrategy.py#L75-L78) equals the risk budget divided by the distance to the stop. The [VectorBT simulation](MeanReversionStrategy.py#L91-L112) fixes the stop at 1 ATR and the profit target at 2 ATR using the ATR at entry.
+- **Offline verification.** [Five tests](test_mean_reversion.py) cover both exit types in both directions, position sizing, invalid signals and the full pipeline with a mocked market data download.
 
-The [Python backtest](MeanReversionStrategy.py#L91-L112) now gives VectorBT the stop and target distances at entry. The [regression tests](test_mean_reversion.py#L25-L39) check all four long/short exit cases and verify that changing ATR after entry does not move the target.
+## What happens when volatility changes mid-trade?
+
+The [exit regression test](test_mean_reversion.py#L37-L39) opens a long position at 100 with an ATR of 1. That sets the stop at 99 and the target at 102. The expected order sequence is:
+
+| Bar | Close | ATR | Expected action |
+| --- | ---: | ---: | --- |
+| Entry | 100 | 1.0 | Buy |
+| Next | 101 | 0.2 | Hold |
+| Final | 102 | 5.0 | Sell at the original target |
+
+The assertion checks the exact order timestamps: bars `0` and `2`. This verifies that the target stays fixed even as volatility changes.
 
 ## Run locally
 
-From the repository root, use Python 3.12. The tests use synthetic data and need no network access after installation. The backtest downloads recent prices from Yahoo Finance.
+Use Python 3.12. The tests run offline after installation. The default backtest downloads the latest 60 days of SPY data and prints trade counts, fees, returns and drawdown.
 
 ```bash
 python -m venv .venv
@@ -22,18 +35,10 @@ python -m unittest -v
 python MeanReversionStrategy.py
 ```
 
-On Windows PowerShell, use `.venv\Scripts\Activate.ps1` instead of the `source` command.
+On Windows PowerShell, replace the `source` line with `.venv\Scripts\Activate.ps1`.
 
-## How the Python backtest works
+## Related work
 
-1. **Prepare data.** Flatten the downloaded columns, validate open, high, low and close fields and calculate EMA(50), RSI(14) and ATR(14) before filtering to 08:00–11:30 Toronto time.
-2. **Generate signals.** A low more than 1.5 ATR below the EMA with RSI below 50 signals a long entry. A high more than 1.5 ATR above the EMA with RSI above 50 signals a short entry.
-3. **Simulate trades.** Size positions using a fixed fraction of starting capital divided by the stop distance. Check closing prices against a 1 ATR stop and a 2 ATR target. The simulation includes fees and slippage.
+[TradingView strategy in Pine Script](backTesting.pine) · [MetaTrader 5 prototype in MQL5](liveTrade.mq5) · [Project notes](https://docs.google.com/document/d/1NklvukPeGrMNjmrSPWzegBdigwNDbJ0vd90vO3n9wXQ/)
 
-## Reading the results
-
-The Python script uses a rolling 60-day download, so results change over time. The session filter removes bars outside the window; it does not force positions to close at 11:30. The sizing formula targets a risk amount, not a maximum loss or a limit on exposure. VectorBT omits frequency-dependent metrics such as Sharpe when no frequency is set.
-
-The Pine Script and MQL5 files use different thresholds and execution rules. They are separate experiments, not equivalent implementations of the Python backtest. The [original screenshot](backtestingResults.png) predates the exit fix.
-
-[Original project notes](https://docs.google.com/document/d/1NklvukPeGrMNjmrSPWzegBdigwNDbJ0vd90vO3n9wXQ/) · Developed with AI assistance.
+*Developed with AI assistance.*
