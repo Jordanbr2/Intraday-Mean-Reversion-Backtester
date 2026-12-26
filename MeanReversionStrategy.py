@@ -3,7 +3,6 @@ import yfinance as yf
 import pandas_ta as ta
 import pandas as pd
 import vectorbt as vbt
-import numpy as np
 
 #create class
 class MeanReversionStrategy:
@@ -74,61 +73,43 @@ class MeanReversionStrategy:
         self.data = toronto_data.tz_convert("UTC")
 
     def calculate_position_size(self, entry_price, sl_price):
-        #caculate position size based on stop loss distance
-        sl_distance = np.abs(entry_price - sl_price) 
-        risk_amount = 1  # Fixed risk per trade ($1)
-        position_size = np.where(sl_distance > 0, risk_amount / sl_distance, 0)
-        return pd.Series(position_size, index=entry_price.index)
+        sl_distance = (entry_price - sl_price).abs()
+        risk_amount = self.initial_capital * self.risk_per_trade
+        return risk_amount / sl_distance.where(sl_distance > 0)
 
     def generate_signals(self):
-        #Generating trading signals, stop loss, and take profit
-        close_col = f"Close_{self.symbol}"
-        high_col = f"High_{self.symbol}"
-        low_col = f"Low_{self.symbol}"
-        
-        atr = self.data['ATR']
-        close = self.data[close_col]
+        high = self.data[f"High_{self.symbol}"]
+        low = self.data[f"Low_{self.symbol}"]
+        ema = self.data["EMA"]
+        rsi = self.data["RSI"]
+        atr = self.data["ATR"]
+        valid = (atr > 0) & (self.data[f"Close_{self.symbol}"] > 0)
 
-        # Entry Conditions for long and short signals
-        self.data['Long_Entry'] = (self.data[low_col] < (self.data['EMA'] - 1.5 * atr)) & (self.data['RSI'] < 50)
-        self.data['Short_Entry'] = (self.data[high_col] > (self.data['EMA'] + 1.5 * atr)) & (self.data['RSI'] < 50)
+        self.data["Long_Entry"] = valid & (low < ema - 1.5 * atr) & (rsi < 50)
+        self.data["Short_Entry"] = valid & (high > ema + 1.5 * atr) & (rsi > 50)
 
-        # Calculate SL and TP based on the Close price and ATR
-        self.data['Long_SL'] = close - (atr * 1)
-        self.data['Long_TP'] = close + (atr * 2)
-        self.data['Short_SL'] = close + (atr * 1)
-        self.data['Short_TP'] = close - (atr * 2)
-
-        # Exit signals: Assume we exit when TP or SL is reached.
-        self.data['Long_Exit'] = (close >= self.data['Long_TP']) | (close <= self.data['Long_SL'])
-        self.data['Short_Exit'] = (close <= self.data['Short_TP']) | (close >= self.data['Short_SL'])
     def backtest(self):
-        #run backtest with Vectorbt
         self.generate_signals()
-        close_col = f"Close_{self.symbol}"
-    
-        long_entries = self.data['Long_Entry']
-        short_entries = self.data['Short_Entry']
-        long_exits = self.data['Long_Exit']
-        short_exits = self.data['Short_Exit']
-    
-        # Calculate position size based on SL distance
-        self.data['Long_Size'] = self.calculate_position_size(self.data[close_col], self.data['Long_SL'])
-        self.data['Short_Size'] = self.calculate_position_size(self.data[close_col], self.data['Short_SL'])
-    
-        # Create portfolio 
-        pf = vbt.Portfolio.from_signals(
-            close=self.data[close_col],
-            entries=long_entries,
-            exits=long_exits,
-            short_entries=short_entries,
-            short_exits=short_exits,
-            size=np.where(long_entries, self.data['Long_Size'], 
-                          np.where(short_entries, self.data['Short_Size'], 0)),  # Apply size for long/short trades
+        close = self.data[f"Close_{self.symbol}"]
+        atr = self.data["ATR"]
+        size = self.calculate_position_size(close, close - atr)
+
+        # VectorBT saves these percentages at entry, so later bars cannot move
+        # the stop or target. Check closing prices only, as in the original.
+        stop = atr.where((atr > 0) & (close > 0)) / close
+        return vbt.Portfolio.from_signals(
+            close=close,
+            entries=self.data["Long_Entry"],
+            short_entries=self.data["Short_Entry"],
+            size=size,
+            init_cash=self.initial_capital,
+            sl_stop=stop,
+            tp_stop=2 * stop,
+            stop_entry_price="close",
+            stop_exit_price="close",
             fees=0.0001,
             slippage=0.00005
         )
-        return pf
 
     def run(self):
         return self.backtest()

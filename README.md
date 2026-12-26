@@ -15,12 +15,15 @@ It has been backtested on major forex pairs to assess performance.
   - `vectorbt` → Backtesting and metric analysis  
 
 ## Getting Started / Usage
-- **Python:** Install libraries (`yfinance`, `pandas`, `numpy`, `pandas_ta`, `vectorbt`) and run scripts in Python 3  
+- **Python (tested on 3.12):** Run `python -m pip install yfinance pandas numpy pandas-ta vectorbt==1.0.0 plotly==6.3.1`, then `python MeanReversionStrategy.py`. Run `python -m unittest -v` for offline regression tests.
+  - The Python example uses 15-minute SPY bars from 08:00 to 11:30 Toronto time. It checks closing prices against a stop of 1 ATR and a target of 2 ATR, both set at entry. Pine Script and MQL5 use different settings.
 - **Pine Script:** Open `.pine` files in the TradingView Pine editor for backtesting  
 - **MQL5:** Open `.mq5` files in MetaTrader 5 to backtest or run live trades  
 
 ## Results / Performance
-![image alt](https://github.com/Jordanbr2/Mean-Reversion-Algo-Trading/blob/289dd10f2f1b0384ae679228fd19a1b293224403/backtestingResults.png)
+The screenshot below predates the Python exit fix and does not show the corrected backtest.
+
+![Historical backtest screenshot](https://github.com/Jordanbr2/Mean-Reversion-Algo-Trading/blob/289dd10f2f1b0384ae679228fd19a1b293224403/backtestingResults.png)
 ## Portfolio / Links 
 - Full Portfolio (Ideation, Development, Code, Optimization, Reflection):  
 [Portfolio Link](https://docs.google.com/document/d/1NklvukPeGrMNjmrSPWzegBdigwNDbJ0vd90vO3n9wXQ/)
